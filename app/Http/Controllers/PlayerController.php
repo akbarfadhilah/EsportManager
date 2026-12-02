@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Models\Player;
 use App\Models\EsportTeam;
 use App\Models\Region;
+use App\Models\Round;
+use App\Models\RoundLineup;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
@@ -64,7 +66,58 @@ class PlayerController extends Controller
     public function show(Player $player)
     {
         $player->load(['esportTeam', 'region']);
-        return view('players.show', compact('player'));
+
+        $lineups = RoundLineup::where('player_id', $player->id)
+            ->with([
+                'team',
+                'round.match.tournament',
+                'round.match.rounds',
+                'round.match.participants.team',
+            ])
+            ->get();
+
+        $matchesPlayed = $lineups->pluck('round.match_id')->filter()->unique()->count();
+        $roundsWon = $lineups->filter(function ($lineup) {
+            return $lineup->round
+                && $lineup->esport_team_id
+                && (int) $lineup->round->winner_team_id === (int) $lineup->esport_team_id;
+        })->count();
+        $mvpCount = Round::where('mvp_player_id', $player->id)->count();
+
+        $recentMatches = $lineups
+            ->filter(fn ($lineup) => $lineup->round && $lineup->round->match)
+            ->groupBy(fn ($lineup) => $lineup->round->match_id)
+            ->sortByDesc(fn ($group) => $group->first()->round->match->created_at?->timestamp ?? 0)
+            ->take(5)
+            ->map(function ($group) {
+                $lineup = $group->first();
+                $match = $lineup->round->match;
+                $teamId = (int) $lineup->esport_team_id;
+                $rounds = $match->rounds;
+                $opponent = $match->participants->first(
+                    fn ($participant) => (int) $participant->esport_team_id !== $teamId
+                );
+
+                return [
+                    'result' => $match->winner_team_id
+                        ? ((int) $match->winner_team_id === $teamId ? 'win' : 'loss')
+                        : 'pending',
+                    'own' => $lineup->team?->nama_tim ?? '—',
+                    'opponent' => $opponent?->team?->nama_tim ?? '—',
+                    'tournament' => $match->tournament?->nama_tournament ?? 'Turnamen',
+                    'bo' => strtoupper((string) ($match->bo_format ?? 'BO')),
+                    'own_wins' => $rounds->where('winner_team_id', $teamId)->count(),
+                    'opp_wins' => $opponent
+                        ? $rounds->where('winner_team_id', $opponent->esport_team_id)->count()
+                        : 0,
+                    'date' => $match->created_at?->format('d M Y') ?? '—',
+                ];
+            })
+            ->values();
+
+        return view('players.show', compact(
+            'player', 'matchesPlayed', 'roundsWon', 'mvpCount', 'recentMatches'
+        ));
     }
 
     public function edit(Player $player)

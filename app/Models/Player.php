@@ -54,11 +54,35 @@ class Player extends Model
     protected $casts = [
         'tanggal_lahir' => 'date',
         'winrate' => 'decimal:2',
+        'iq' => 'integer',
+        'pengetahuan_game' => 'integer',
         'role_cadangan' => 'array',
         'role_kurang_kompeten' => 'array',
         'gaya_permainan' => 'array',
         'targeting_urut' => 'array',
     ];
+
+    /**
+     * IQ & Pengetahuan Game di-generate sekali saat pertama kali dibuat.
+     * Keduanya sengaja tidak masuk $fillable supaya tidak bisa dikirim dari form/request.
+     */
+    protected static function booted(): void
+    {
+        static::creating(function (Player $player): void {
+            $player->iq = random_int(70, 150);
+            $player->pengetahuan_game = random_int(60, 100);
+        });
+
+        static::updating(function (Player $player): void {
+            if ($player->isDirty('iq')) {
+                $player->iq = $player->getOriginal('iq');
+            }
+
+            if ($player->isDirty('pengetahuan_game')) {
+                $player->pengetahuan_game = $player->getOriginal('pengetahuan_game');
+            }
+        });
+    }
 
     public function esportTeam()
     {
@@ -68,6 +92,11 @@ class Player extends Model
     public function region()
     {
         return $this->belongsTo(Region::class);
+    }
+
+    public function roundLineups()
+    {
+        return $this->hasMany(RoundLineup::class);
     }
 
     /**
